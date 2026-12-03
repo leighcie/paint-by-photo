@@ -1,0 +1,824 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Paint by Photo</title>
+<meta name="description" content="Turn any photo into a paint-by-number canvas, right in your browser.">
+<style>
+/* base reset */
+html{-webkit-text-size-adjust:100%}
+:root{padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+body{margin:0}
+img{max-width:100%}
+[hidden]{display:none!important}
+</style>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Instrument+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* Layout: a craft-kit box. Wide stage holds the white canvas board; a side rail holds photo, kit settings and the numbered paint pots. */
+:root{
+  --bg:#eef1f6; --surface:#ffffff; --ink:#17203a; --muted:#596379; --line:#d6dbe5;
+  --accent:#2346d8; --accent-ink:#ffffff; --accent-soft:#e3e8fc; --pop:#ffcc33;
+  --board:#ffffff; --shadow:0 1px 2px rgba(23,32,58,.08),0 10px 30px -12px rgba(23,32,58,.25);
+  --f-display:"Bricolage Grotesque","Avenir Next",system-ui,sans-serif;
+  --f-body:"Instrument Sans",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --f-mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,monospace;
+}
+@media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
+  --bg:#0f1424; --surface:#182036; --ink:#e8ecf6; --muted:#9aa3b8; --line:#2b3552;
+  --accent:#8199ff; --accent-ink:#0f1424; --accent-soft:#232f57; --pop:#ffd24d;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 14px 34px -14px rgba(0,0,0,.7); color-scheme:dark}}
+:root[data-theme="dark"]{
+  --bg:#0f1424; --surface:#182036; --ink:#e8ecf6; --muted:#9aa3b8; --line:#2b3552;
+  --accent:#8199ff; --accent-ink:#0f1424; --accent-soft:#232f57; --pop:#ffd24d;
+  --shadow:0 1px 2px rgba(0,0,0,.4),0 14px 34px -14px rgba(0,0,0,.7); color-scheme:dark}
+
+*{box-sizing:border-box}
+body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.5;
+  padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:20px 48px}
+.wrap{max-width:1240px;margin:0 auto;display:flex;flex-direction:column;gap:20px}
+
+/* header */
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px 24px}
+.brand{display:flex;flex-direction:column;gap:4px;min-width:0}
+h1{font-family:var(--f-display);font-weight:800;font-size:clamp(2rem,5vw,3.1rem);line-height:.95;letter-spacing:-.02em;margin:0;text-wrap:balance}
+.lede{color:var(--muted);margin:0;max-width:52ch}
+.pots-strip{display:flex;gap:6px;flex-wrap:wrap;max-width:100%}
+.pots-strip span{width:20px;height:20px;border-radius:50%;box-shadow:inset 0 0 0 2px rgba(0,0,0,.12)}
+
+/* main grid */
+main{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:20px;align-items:start}
+@media (max-width:920px){main{grid-template-columns:minmax(0,1fr)}}
+
+.stage{display:flex;flex-direction:column;gap:12px;min-width:0}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.seg{display:inline-flex;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:3px}
+.seg button{font:600 13px var(--f-body);border:0;background:transparent;color:var(--muted);padding:7px 14px;border-radius:999px;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
+.btn{font:600 14px var(--f-body);border:1px solid var(--line);background:var(--surface);color:var(--ink);padding:9px 16px;border-radius:10px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;text-decoration:none}
+.btn:hover{border-color:var(--ink)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+.btn.primary:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.5;cursor:default}
+button:focus-visible,label.btn:focus-within,input:focus-visible{outline:3px solid var(--pop);outline-offset:2px}
+
+.board{position:relative;background:var(--board);border-radius:6px;box-shadow:var(--shadow);padding:clamp(10px,2.2vw,22px);line-height:0}
+.board canvas{width:100%;height:auto;display:block;cursor:crosshair;touch-action:pan-x pan-y}
+.board canvas.panning{cursor:grabbing}
+.seg.zoom button{min-width:34px;font-variant-numeric:tabular-nums}
+.seg.zoom #zFit{min-width:58px}
+.seg button:disabled{opacity:.4;cursor:default}
+.board.drag{outline:3px dashed var(--accent);outline-offset:6px}
+.busy{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(255,255,255,.72);border-radius:6px;line-height:1.4}
+.busy div{font:600 14px var(--f-body);color:#17203a;background:#fff;padding:10px 16px;border-radius:999px;box-shadow:0 4px 18px rgba(0,0,0,.15);display:flex;gap:10px;align-items:center}
+.spin{width:14px;height:14px;border-radius:50%;border:2px solid #c9d0e0;border-top-color:#2346d8;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(1turn)}}
+.meta{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 16px;color:var(--muted);font-size:13px}
+.meta b{font-family:var(--f-mono);font-weight:500;color:var(--ink);font-variant-numeric:tabular-nums}
+
+/* rail */
+.rail{display:flex;flex-direction:column;gap:14px;min-width:0}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:12px}
+.card h2{font-family:var(--f-display);font-weight:600;font-size:1.05rem;margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+.card h2 small{font:500 12px var(--f-body);color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.hint{color:var(--muted);font-size:13px;margin:0}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.linkish{background:none;border:0;padding:0;color:var(--accent);font:600 13px var(--f-body);cursor:pointer;text-decoration:underline;text-underline-offset:3px}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+
+.field{display:flex;flex-direction:column;gap:6px}
+.field label{display:flex;justify-content:space-between;font-weight:600;font-size:14px}
+.field output{font-family:var(--f-mono);font-weight:500;color:var(--accent);font-variant-numeric:tabular-nums}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.scale{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+
+.pots{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;list-style:none;margin:0;padding:0}
+.pot{user-select:none;-webkit-user-select:none;display:flex;gap:10px;align-items:center;padding:6px;border-radius:10px;border:1px solid transparent;cursor:pointer;background:none;color:inherit;text-align:left;font:inherit;min-width:0}
+.pot:hover{background:var(--accent-soft)}
+.pot[aria-pressed="true"]{border-color:var(--accent);background:var(--accent-soft)}
+.swatch{flex:none;width:34px;height:34px;border-radius:50%;display:grid;place-items:center;font:600 13px var(--f-mono);box-shadow:inset 0 0 0 2px rgba(0,0,0,.12),0 0 0 3px var(--surface),0 0 0 4px var(--line)}
+.pot .txt{min-width:0;display:flex;flex-direction:column;line-height:1.25}
+.pot .name{font-weight:600;font-size:13px;overflow-wrap:anywhere}
+.pot .hex{font:500 11px var(--f-mono);color:var(--muted);text-transform:uppercase}
+.note{font-size:12px;color:var(--muted);margin:0}
+.card{position:relative}
+input.picker{position:absolute;left:0;top:0;width:34px;height:34px;opacity:0;pointer-events:none;border:0;padding:0}
+.pots li{display:flex;align-items:center;gap:2px;min-width:0}
+.pots li .pot{flex:1}
+.reset{flex:none;width:26px;height:26px;border-radius:50%;border:1px solid var(--line);background:var(--surface);color:var(--muted);display:grid;place-items:center;cursor:pointer;padding:0}
+.reset:hover{color:var(--accent);border-color:var(--accent)}
+.reset svg{width:14px;height:14px}
+
+/* save overlay */
+.overlay{position:fixed;inset:0;background:rgba(10,14,28,.7);display:flex;align-items:center;justify-content:center;padding:max(16px,env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) max(16px,env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));z-index:20}
+.overlay .sheet{background:var(--surface);border-radius:14px;padding:16px;max-width:900px;width:100%;max-height:100%;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.overlay img{width:100%;height:auto;border:1px solid var(--line);border-radius:6px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:999px;font-weight:600;font-size:14px;z-index:30;max-width:calc(100% - 32px)}
+@media (prefers-reduced-motion:reduce){.spin{animation:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <h1>Paint by Photo</h1>
+      <p class="lede">Drop in any photo and get a numbered canvas you can paint, right here or on paper. Everything runs in your browser.</p>
+    </div>
+    <div class="pots-strip" id="strip" aria-hidden="true"></div>
+  </header>
+
+  <main>
+    <section class="stage" aria-label="Canvas">
+      <div class="toolbar">
+        <div class="seg" role="group" aria-label="View">
+          <button id="v-pattern" aria-pressed="true">Pattern</button>
+          <button id="v-preview" aria-pressed="false">Preview</button>
+          <button id="v-original" aria-pressed="false">Original</button>
+        </div>
+        <div class="row">
+          <div class="seg zoom" role="group" aria-label="Zoom">
+            <button id="zOut" aria-label="Zoom out">−</button>
+            <button id="zFit" title="Fit the whole picture" aria-label="Fit to screen"><span id="zLabel">100%</span></button>
+            <button id="zIn" aria-label="Zoom in">+</button>
+          </div>
+          <button class="btn" id="clear">Clear paint</button>
+          <button class="btn primary" id="auto">Auto-paint</button>
+        </div>
+      </div>
+      <div class="board" id="board">
+        <canvas id="out" width="800" height="600" aria-label="Paint-by-number pattern"></canvas>
+        <div class="busy" id="busy" hidden><div><span class="spin"></span><span id="busyText">Mixing paints…</span></div></div>
+      </div>
+      <div class="meta">
+        <span id="stats">Loading the sample…</span>
+        <span>Pick a paint pot, then click a region to paint it. Double-click the canvas to find that pot’s regions. Zoom with + / −, Ctrl + scroll or pinch, and drag to move around.</span>
+      </div>
+    </section>
+
+    <aside class="rail">
+      <div class="card">
+        <h2>Your photo <small>Stays on device</small></h2>
+        <div class="row">
+          <label class="btn primary" for="file">Choose photo<input type="file" id="file" accept="image/*"></label>
+          <button class="linkish" id="useSample">Use the sample</button>
+        </div>
+        <p class="hint">You can also drop an image on the canvas or paste one. Bold shapes and clear lighting make the best kits.</p>
+      </div>
+
+      <div class="card">
+        <h2>Kit settings</h2>
+        <div class="field">
+          <label for="k">Paint colors <output id="kOut">14</output></label>
+          <input type="range" id="k" min="6" max="30" step="1" value="14">
+        </div>
+        <div class="field">
+          <label for="detail">Detail <output id="dOut">Medium</output></label>
+          <input type="range" id="detail" min="1" max="7" step="1" value="3">
+          <div class="scale"><span>Beginner</span><span>Expert</span></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Paint pots <small id="potCount"></small></h2>
+        <ul class="pots" id="pots"></ul>
+        <input type="color" id="potColor" class="picker" value="#000000" aria-label="Paint pot color" tabindex="-1">
+        <p class="note">Click a pot to pick it up as your brush. Double-click it to change its color.</p>
+      </div>
+
+      <div class="card">
+        <h2>Take it home</h2>
+        <div class="row">
+          <button class="btn primary" id="saveSheet">Save printable sheet</button>
+          <button class="btn" id="savePreview">Save painted image</button>
+        </div>
+        <p class="note">The sheet has the outlines, numbers and a color key, sized for a 16-inch board at 200 DPI.</p>
+      </div>
+    </aside>
+  </main>
+</div>
+
+<div class="overlay" id="overlay" hidden>
+  <div class="sheet">
+    <div class="row" style="justify-content:space-between">
+      <strong id="ovTitle">Your sheet</strong>
+      <button class="btn" id="ovClose">Close</button>
+    </div>
+    <p class="note">Right-click or long-press the image to save it.</p>
+    <img id="ovImg" alt="Exported image">
+  </div>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>
+(() => {
+const $ = id => document.getElementById(id);
+const out = $('out'), octx = out.getContext('2d');
+const DETAIL = {
+  1:{label:'Beginner',dim:220,min:70,blur:1,smooth:2,keep:6,contrast:20},
+  2:{label:'Easy',dim:280,min:42,blur:1,smooth:2,keep:6,contrast:20},
+  3:{label:'Medium',dim:360,min:24,blur:0,smooth:1,keep:6,contrast:28},
+  4:{label:'Fine',dim:440,min:14,blur:0,smooth:1,keep:4,contrast:24},
+  5:{label:'Expert',dim:540,min:9,blur:0,smooth:1,keep:3,contrast:20},
+  6:{label:'Master',dim:660,min:6,blur:0,smooth:0,keep:3,contrast:18},
+  7:{label:'Obsessive',dim:800,min:4,blur:0,smooth:0,keep:2,contrast:16}
+};
+const S_TARGET = 1500;
+// printable sheet: 16 in on the long side at 200 DPI
+const PRINT_IN = 16, PRINT_DPI = 200, PRINT_PX = PRINT_IN*PRINT_DPI;
+// painted: region -> pot index the painter used (may differ from the region's number)
+// selected: the pot held as the brush; highlight: pot whose unpainted regions glow yellow
+const state = { src:null, k:14, detail:3, view:'pattern', data:null, painted:new Map(), selected:-1, highlight:-1, anim:0, srcName:'sample' };
+const tick = () => new Promise(r => setTimeout(r, 0));
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// each process() call takes a ticket; an older run stops as soon as a newer one starts
+let runId = 0;
+// zoom: z = magnification, (vx,vy) = top-left of the visible window, in grid pixels (the W×H working image)
+const view = { z:1, vx:0, vy:0 };
+
+/* ---------- sample scene ---------- */
+function makeSample(){
+  const W=720,H=540,c=document.createElement('canvas');c.width=W;c.height=H;const x=c.getContext('2d');
+  let s=11;const rnd=()=>((s=(s*16807)%2147483647)/2147483647);
+  const sky=x.createLinearGradient(0,0,0,330);
+  sky.addColorStop(0,'#26286a');sky.addColorStop(.4,'#9c4a7c');sky.addColorStop(.72,'#ef8a5c');sky.addColorStop(1,'#ffd28a');
+  x.fillStyle=sky;x.fillRect(0,0,W,330);
+  x.fillStyle='#fff0c4';x.beginPath();x.arc(470,262,64,0,Math.PI*2);x.fill();
+  x.fillStyle='rgba(255,214,190,.55)';
+  [[150,90,90,18],[230,110,70,14],[560,70,110,16],[620,95,60,10]].forEach(([cx,cy,rx,ry])=>{x.beginPath();x.ellipse(cx,cy,rx,ry,0,0,Math.PI*2);x.fill();});
+  const ridge=(base,amp,color,lo,hi)=>{x.fillStyle=color;x.beginPath();x.moveTo(0,H);let y=base;for(let px=0;px<=W;px+=10){y+=(rnd()-.5)*amp;y=Math.max(lo,Math.min(hi,y));x.lineTo(px,y);}x.lineTo(W,H);x.closePath();x.fill();};
+  ridge(220,34,'#7b4677',170,270);
+  ridge(270,30,'#4a3263',230,305);
+  const lake=x.createLinearGradient(0,330,0,H);lake.addColorStop(0,'#f0a06a');lake.addColorStop(.35,'#a5557a');lake.addColorStop(1,'#272a62');
+  x.fillStyle=lake;x.fillRect(0,326,W,H-326);
+  x.fillStyle='rgba(255,236,190,.85)';
+  for(let i=0;i<9;i++){const w=110-i*10,y=342+i*15;x.fillRect(470-w/2+(rnd()-.5)*16,y,w,5);}
+  x.fillStyle='#1d3a3a';x.beginPath();x.moveTo(0,H);x.lineTo(0,360);x.quadraticCurveTo(140,330,300,420);x.quadraticCurveTo(360,470,420,H);x.closePath();x.fill();
+  x.fillStyle='#143030';
+  const pine=(px,py,h)=>{for(let t=0;t<4;t++){const w=h*(.5-t*.09),yy=py-t*h*.22;x.beginPath();x.moveTo(px-w/2,yy);x.lineTo(px+w/2,yy);x.lineTo(px,yy-h*.42);x.closePath();x.fill();}x.fillRect(px-3,py,6,h*.12);};
+  pine(60,410,150);pine(130,400,120);pine(190,415,95);pine(28,470,180);
+  x.fillStyle='#2a5148';x.beginPath();x.ellipse(300,500,90,26,0,0,Math.PI*2);x.fill();
+  // grain, so the sample behaves like a photo
+  const id=x.getImageData(0,0,W,H),d=id.data;for(let i=0;i<d.length;i+=4){const n=(rnd()-.5)*18;d[i]+=n;d[i+1]+=n;d[i+2]+=n;}x.putImageData(id,0,0);
+  return c;
+}
+
+/* ---------- color helpers ---------- */
+function srgb2lin(v){v/=255;return v<=.04045?v/12.92:Math.pow((v+.055)/1.055,2.4);}
+const LIN=new Float32Array(256);for(let i=0;i<256;i++)LIN[i]=srgb2lin(i);
+function fLab(t){return t>0.008856?Math.cbrt(t):7.787*t+16/116;}
+function toLab(r,g,b){
+  const R=LIN[r],G=LIN[g],B=LIN[b];
+  const X=(R*.4124+G*.3576+B*.1805)/.95047,Y=R*.2126+G*.7152+B*.0722,Z=(R*.0193+G*.1192+B*.9505)/1.08883;
+  const fx=fLab(X),fy=fLab(Y),fz=fLab(Z);return [116*fy-16,500*(fx-fy),200*(fy-fz)];
+}
+const hex=c=>'#'+c.map(v=>Math.round(v).toString(16).padStart(2,'0')).join('');
+const lum=c=>.2126*LIN[c[0]|0]+.7152*LIN[c[1]|0]+.0722*LIN[c[2]|0];
+
+/* ---------- pipeline ---------- */
+async function process(){
+  cancelAnim();
+  const id=++runId;
+  // show a step, yield to the browser, and report whether this run is still the latest
+  const stage=async t=>{setBusy(t);await tick();return id===runId;};
+  const src=state.src; if(!src)return;
+  const cfg=DETAIL[state.detail], K=state.k;
+  if(!await stage('Sizing your photo…'))return;
+  const sc=Math.min(1,cfg.dim/Math.max(src.width,src.height));
+  const W=Math.max(8,Math.round(src.width*sc)),H=Math.max(8,Math.round(src.height*sc)),N=W*H;
+  const wc=document.createElement('canvas');wc.width=W;wc.height=H;
+  const wx=wc.getContext('2d',{willReadFrequently:true});wx.imageSmoothingQuality='high';
+  wx.fillStyle='#fff';wx.fillRect(0,0,W,H);wx.drawImage(src,0,0,W,H);
+  const px=wx.getImageData(0,0,W,H).data;
+
+  // soften noise with a 3x3 box blur, only at low detail so small patterns survive
+  const br=cfg.blur?1:0;
+  const R=new Float32Array(N),G=new Float32Array(N),B=new Float32Array(N);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+    let r=0,g=0,b=0,n=0;
+    for(let dy=-br;dy<=br;dy++){const yy=y+dy;if(yy<0||yy>=H)continue;
+      for(let dx=-br;dx<=br;dx++){const xx=x+dx;if(xx<0||xx>=W)continue;const j=(yy*W+xx)*4;r+=px[j];g+=px[j+1];b+=px[j+2];n++;}}
+    const i=y*W+x;R[i]=r/n;G[i]=g/n;B[i]=b/n;
+  }
+  const L=new Float32Array(N),A=new Float32Array(N),Bb=new Float32Array(N);
+  for(let i=0;i<N;i++){const l=toLab(R[i]|0,G[i]|0,B[i]|0);L[i]=l[0];A[i]=l[1];Bb[i]=l[2];}
+
+  if(!await stage(`Mixing ${K} paints…`))return;
+  /* pick the paints with k-means over a histogram of the photo's colors (3-unit Lab boxes). Each box pulls with the
+     square root of its pixel count, so a big dark background can't claim most of the paints while a small vivid area
+     (green eyes, a red flower) gets none, and a paint's center isn't dragged toward whatever large area it shares. */
+  let s=12345;const rnd=()=>((s=(s*16807)%2147483647)/2147483647);
+  const hmap=new Map(),hL=[],hA=[],hB=[],hN=[];let M=0;
+  for(let i=0;i<N;i++){
+    const key=(Math.floor(L[i]/3)*100+Math.floor((A[i]+128)/3))*100+Math.floor((Bb[i]+128)/3);
+    let j=hmap.get(key);if(j===undefined){j=M++;hmap.set(key,j);hL.push(0);hA.push(0);hB.push(0);hN.push(0);}
+    hL[j]+=L[i];hA[j]+=A[i];hB[j]+=Bb[i];hN[j]++;
+  }
+  const hW=new Float64Array(M);let wTot=0;
+  for(let j=0;j<M;j++){hL[j]/=hN[j];hA[j]/=hN[j];hB[j]/=hN[j];hW[j]=Math.sqrt(hN[j]);wTot+=hW[j];}
+  const cL=[],cA=[],cB=[];
+  const d2=(j,c)=>(hL[j]-cL[c])**2+(hA[j]-cA[c])**2+(hB[j]-cB[c])**2;
+  // weighted k-means++ seeding
+  {let t=rnd()*wTot,pick=M-1;for(let j=0;j<M;j++){t-=hW[j];if(t<=0){pick=j;break;}}cL.push(hL[pick]);cA.push(hA[pick]);cB.push(hB[pick]);}
+  const dmin=new Float64Array(M).fill(Infinity);
+  while(cL.length<K){
+    const c=cL.length-1;let tot=0;
+    for(let j=0;j<M;j++){const d=d2(j,c);if(d<dmin[j])dmin[j]=d;tot+=dmin[j]*hW[j];}
+    if(tot<=0){cL.push(cL[0]);cA.push(cA[0]);cB.push(cB[0]);continue;}   // fewer colors than paints: spare paints go unused
+    let t=rnd()*tot,pick=M-1;for(let j=0;j<M;j++){t-=dmin[j]*hW[j];if(t<=0){pick=j;break;}}
+    cL.push(hL[pick]);cA.push(hA[pick]);cB.push(hB[pick]);
+  }
+  const hAs=new Uint8Array(M),hD=new Float64Array(M);
+  const assignH=()=>{for(let j=0;j<M;j++){let best=0,bd=Infinity;for(let c=0;c<K;c++){const d=d2(j,c);if(d<bd){bd=d;best=c;}}hAs[j]=best;hD[j]=bd;}};
+  const clusterW=()=>{const w=new Float64Array(K);for(let j=0;j<M;j++)w[hAs[j]]+=hW[j];return w;};
+  const update=()=>{
+    const sL=new Float64Array(K),sA=new Float64Array(K),sB=new Float64Array(K),sW=new Float64Array(K);
+    for(let j=0;j<M;j++){const c=hAs[j],w=hW[j];sL[c]+=hL[j]*w;sA[c]+=hA[j]*w;sB[c]+=hB[j]*w;sW[c]+=w;}
+    for(let c=0;c<K;c++)if(sW[c]){cL[c]=sL[c]/sW[c];cA[c]=sA[c]/sW[c];cB[c]=sB[c]/sW[c];}
+  };
+  for(let it=0;it<15;it++){assignH();update();}
+  /* rescue colors still left out: if enough pixels sit far from every paint and share a color, merge the two most
+     alike paints and give the freed slot to the missing color */
+  {
+    const T2=15*15,minCount=Math.max(10,Math.round(N*.0002));
+    for(let round=0;round<6;round++){
+      assignH();
+      const boxes=new Map();
+      for(let j=0;j<M;j++){if(hD[j]<=T2)continue;const key=`${Math.floor(hL[j]/12)},${Math.floor(hA[j]/12)},${Math.floor(hB[j]/12)}`;
+        let b=boxes.get(key);if(!b)boxes.set(key,b={n:0,l:0,a:0,bb:0});const n=hN[j];b.n+=n;b.l+=hL[j]*n;b.a+=hA[j]*n;b.bb+=hB[j]*n;}
+      let pa=-1,pb=-1,pd=Infinity;
+      for(let a=0;a<K;a++)for(let b=a+1;b<K;b++){const d=(cL[a]-cL[b])**2+(cA[a]-cA[b])**2+(cB[a]-cB[b])**2;if(d<pd){pd=d;pa=a;pb=b;}}
+      // a color like an iris spreads over several neighbouring boxes, so gather every left-out pixel within G of each
+      // busy box's center, then try the biggest gatherings first and take the first one worth a paint
+      const G2=20*20;
+      const cands=[...boxes.values()].sort((x,y)=>y.n-x.n).slice(0,24).map(top=>{
+        const ml=top.l/top.n,ma=top.a/top.n,mb=top.bb/top.n;let sl=0,sa=0,sb=0,nn=0;
+        for(let j=0;j<M;j++){if(hD[j]<=T2)continue;if((hL[j]-ml)**2+(hA[j]-ma)**2+(hB[j]-mb)**2<=G2){const n=hN[j];sl+=hL[j]*n;sa+=hA[j]*n;sb+=hB[j]*n;nn+=n;}}
+        return nn?{l:sl/nn,a:sa/nn,b:sb/nn,nn}:null;
+      }).filter(c=>c&&c.nn>=minCount).sort((x,y)=>y.nn-x.nn);
+      let nl=0,na=0,nb=0,found=false;
+      for(const c0 of cands){
+        let gap=Infinity;for(let c=0;c<K;c++)gap=Math.min(gap,(c0.l-cL[c])**2+(c0.a-cA[c])**2+(c0.b-cB[c])**2);
+        if(pd>=gap)continue;   // an existing paint is already as close as the two most alike paints: not worth a trade
+        nl=c0.l;na=c0.a;nb=c0.b;found=true;break;
+      }
+      if(!found)break;
+      const cw=clusterW(),wa=cw[pa]||1,wb=cw[pb]||1,w=wa+wb;
+      cL[pa]=(cL[pa]*wa+cL[pb]*wb)/w;cA[pa]=(cA[pa]*wa+cA[pb]*wb)/w;cB[pa]=(cB[pa]*wa+cB[pb]*wb)/w;
+      cL[pb]=nl;cA[pb]=na;cB[pb]=nb;
+      for(let it=0;it<5;it++){assignH();update();}
+    }
+  }
+  const nearest=p=>{let best=0,bd=Infinity;for(let c=0;c<K;c++){const d=(L[p]-cL[c])**2+(A[p]-cA[c])**2+(Bb[p]-cB[c])**2;if(d<bd){bd=d;best=c;}}return best;};
+  let lab=new Uint8Array(N);for(let i=0;i<N;i++)lab[i]=nearest(i);
+
+  if(!await stage('Smoothing brush strokes…'))return;
+  const win=new Uint8Array(9);
+  for(let pass=0;pass<cfg.smooth;pass++){
+    const o=new Uint8Array(N);
+    for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+      let n=0;for(let dy=-1;dy<=1;dy++){const yy=y+dy;if(yy<0||yy>=H)continue;for(let dx=-1;dx<=1;dx++){const xx=x+dx;if(xx<0||xx>=W)continue;win[n++]=lab[yy*W+xx];}}
+      const i=y*W+x;let best=lab[i],bc=0;
+      for(let a=0;a<n;a++){let c=0;for(let b=0;b<n;b++)if(win[b]===win[a])c++;if(c>bc||(c===bc&&win[a]===lab[i])){bc=c;best=win[a];}}
+      o[i]=bc>=5?best:lab[i];
+    }
+    lab=o;
+  }
+
+  if(!await stage('Merging tiny regions…'))return;
+  const reg=new Int32Array(N),stack=new Int32Array(N);
+  const label=()=>{
+    reg.fill(-1);const sizes=[],cols=[];let n=0;
+    for(let i=0;i<N;i++){if(reg[i]>=0)continue;const c=lab[i];let sp=0,size=0;stack[sp++]=i;reg[i]=n;
+      while(sp){const p=stack[--sp];size++;const x=p%W;
+        if(x>0&&reg[p-1]<0&&lab[p-1]===c){reg[p-1]=n;stack[sp++]=p-1;}
+        if(x<W-1&&reg[p+1]<0&&lab[p+1]===c){reg[p+1]=n;stack[sp++]=p+1;}
+        if(p>=W&&reg[p-W]<0&&lab[p-W]===c){reg[p-W]=n;stack[sp++]=p-W;}
+        if(p<N-W&&reg[p+W]<0&&lab[p+W]===c){reg[p+W]=n;stack[sp++]=p+W;}}
+      sizes.push(size);cols.push(c);n++;}
+    return {n,sizes,cols};
+  };
+  for(let it=0;it<10;it++){
+    const {n,sizes,cols}=label();
+    const tally=new Map();
+    for(let p=0;p<N;p++){const r=reg[p];if(sizes[r]>=cfg.min)continue;const x=p%W;
+      const nb=[x>0?p-1:-1,x<W-1?p+1:-1,p>=W?p-W:-1,p<N-W?p+W:-1];
+      for(const q of nb){if(q<0||reg[q]===r)continue;const key=r*32+lab[q];tally.set(key,(tally.get(key)||0)+1);}}
+    if(!tally.size)break;
+    const best=new Int16Array(n).fill(-1),bestC=new Int32Array(n);
+    for(const [key,c] of tally){const r=Math.floor(key/32);if(c>bestC[r]){bestC[r]=c;best[r]=key%32;}}
+    // keep small spots that clearly stand out from their surroundings (polka dots, buttons, eyes)
+    if(cfg.keep){for(let r=0;r<n;r++){const b=best[r];if(b<0||sizes[r]<cfg.keep)continue;const a=cols[r];
+      if((cL[a]-cL[b])**2+(cA[a]-cA[b])**2+(cB[a]-cB[b])**2>cfg.contrast**2)best[r]=-1;}}
+    if(!best.some(v=>v>=0))break;
+    for(let p=0;p<N;p++){const b=best[reg[p]];if(b>=0)lab[p]=b;}
+    await tick();
+    if(id!==runId)return;
+  }
+  const {n:nReg,sizes,cols}=label();
+
+  // palette: mean RGB of each used cluster, numbered by area
+  const sum=Array.from({length:K},()=>[0,0,0,0]);
+  for(let i=0;i<N;i++){const t=sum[lab[i]];t[0]+=px[i*4];t[1]+=px[i*4+1];t[2]+=px[i*4+2];t[3]++;}
+  const used=[];for(let c=0;c<K;c++)if(sum[c][3])used.push(c);
+  used.sort((a,b)=>sum[b][3]-sum[a][3]);
+  const remap=new Int16Array(K).fill(-1);used.forEach((c,i)=>remap[c]=i);
+  const palette=used.map(c=>{const t=sum[c];const rgb=[t[0]/t[3],t[1]/t[3],t[2]/t[3]];return {rgb,orig:rgb.slice(),hex:hex(rgb),share:t[3]/N};});
+  const regColor=new Int16Array(nReg);for(let r=0;r<nReg;r++)regColor[r]=remap[cols[r]];
+
+  if(!await stage('Placing the numbers…'))return;
+  // distance from region edge (chamfer), label goes at the deepest point
+  const dist=new Float32Array(N);
+  for(let p=0;p<N;p++){const x=p%W,y=(p/W)|0,r=reg[p];
+    const edge=x===0||y===0||x===W-1||y===H-1||reg[p-1]!==r||reg[p+1]!==r||reg[p-W]!==r||reg[p+W]!==r;
+    dist[p]=edge?0:1e9;}
+  const D=1.4142;
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const p=y*W+x;if(!dist[p])continue;const r=reg[p];let d=dist[p];
+    if(reg[p-1]===r)d=Math.min(d,dist[p-1]+1);if(reg[p-W]===r)d=Math.min(d,dist[p-W]+1);
+    if(reg[p-W-1]===r)d=Math.min(d,dist[p-W-1]+D);if(reg[p-W+1]===r)d=Math.min(d,dist[p-W+1]+D);dist[p]=d;}
+  for(let y=H-2;y>0;y--)for(let x=W-2;x>0;x--){const p=y*W+x;if(!dist[p])continue;const r=reg[p];let d=dist[p];
+    if(reg[p+1]===r)d=Math.min(d,dist[p+1]+1);if(reg[p+W]===r)d=Math.min(d,dist[p+W]+1);
+    if(reg[p+W+1]===r)d=Math.min(d,dist[p+W+1]+D);if(reg[p+W-1]===r)d=Math.min(d,dist[p+W-1]+D);dist[p]=d;}
+  const anchor=new Int32Array(nReg).fill(-1),depth=new Float32Array(nReg).fill(-1);
+  for(let p=0;p<N;p++){const r=reg[p];if(dist[p]>depth[r]){depth[r]=dist[p];anchor[r]=p;}}
+
+  // outline path in output space
+  const S=Math.max(2,Math.round(S_TARGET/Math.max(W,H)));
+  const path=new Path2D();
+  for(let y=0;y<H-1;y++){let run=-1;for(let x=0;x<=W;x++){const diff=x<W&&reg[y*W+x]!==reg[(y+1)*W+x];
+    if(diff&&run<0)run=x;if(!diff&&run>=0){path.moveTo(run*S,(y+1)*S);path.lineTo(x*S,(y+1)*S);run=-1;}}}
+  for(let x=0;x<W-1;x++){let run=-1;for(let y=0;y<=H;y++){const diff=y<H&&reg[y*W+x]!==reg[y*W+x+1];
+    if(diff&&run<0)run=y;if(!diff&&run>=0){path.moveTo((x+1)*S,run*S);path.lineTo((x+1)*S,y*S);run=-1;}}}
+  path.rect(0,0,W*S,H*S);
+
+  if(id!==runId)return;
+  const fill=document.createElement('canvas');fill.width=W;fill.height=H;
+  state.data={W,H,S,reg,nReg,regColor,anchor,depth,palette,path,fill,fctx:fill.getContext('2d'),sizes};
+  state.painted=new Map();state.selected=-1;state.highlight=-1;
+  view.z=1;view.vx=0;view.vy=0;
+  out.style.aspectRatio=`${W} / ${H}`;
+  nameAll(palette);
+  renderPots();render();
+  const inW=PRINT_IN,inH=Math.round(PRINT_IN*Math.min(W,H)/Math.max(W,H));
+  $('stats').innerHTML=`<b>${nReg}</b> regions · <b>${palette.length}</b> colors · prints on a <b>${W>=H?inW:inH} × ${W>=H?inH:inW} in</b> board`;
+  setBusy(null);
+}
+
+/* ---------- rendering ---------- */
+function paintFill(mode){
+  const d=state.data,{W,H,reg,regColor,palette,fctx}=d;
+  const img=fctx.createImageData(W,H),o=img.data;
+  const rgb=palette.map(p=>p.rgb);
+  for(let p=0;p<W*H;p++){const r=reg[p],c=regColor[r];let col;
+    // 'all' (Preview, saved image) uses the true pot for every region; the pattern shows what the painter chose
+    if(mode==='all')col=rgb[c];
+    else{const pr=state.painted.get(r);
+      if(pr!==undefined)col=rgb[pr];
+      else if(c===state.highlight)col=[255,236,150];
+      else col=[255,255,255];}
+    o[p*4]=col[0];o[p*4+1]=col[1];o[p*4+2]=col[2];o[p*4+3]=255;}
+  fctx.putImageData(img,0,0);
+  d.lastMode=mode;
+}
+/* outlines only where at least one side is unpainted: once both neighbours are painted (or a painted
+   region meets the image edge) the line disappears, and it comes back when either side is cleared */
+function outlinePath(){
+  const d=state.data,{W,H,S,reg}=d,P=state.painted;
+  if(!P.size)return d.path;
+  const open=r=>r>=0&&!P.has(r);
+  const edge=(a,b)=>a!==b&&(open(a)||open(b));
+  const path=new Path2D();
+  // horizontal lines between row y and row y+1 (y=-1 is the top edge, y=H-1 the bottom edge)
+  for(let y=-1;y<H;y++){let run=-1;for(let x=0;x<=W;x++){
+    const draw=x<W&&edge(y>=0?reg[y*W+x]:-1,y<H-1?reg[(y+1)*W+x]:-1);
+    if(draw&&run<0)run=x;if(!draw&&run>=0){path.moveTo(run*S,(y+1)*S);path.lineTo(x*S,(y+1)*S);run=-1;}}}
+  // vertical lines between column x and column x+1
+  for(let x=-1;x<W;x++){let run=-1;for(let y=0;y<=H;y++){
+    const draw=y<H&&edge(x>=0?reg[y*W+x]:-1,x<W-1?reg[y*W+x+1]:-1);
+    if(draw&&run<0)run=y;if(!draw&&run>=0){path.moveTo((x+1)*S,run*S);path.lineTo((x+1)*S,y*S);run=-1;}}}
+  return path;
+}
+/* screen: set when drawing the zoomable on-screen view — {scale: device px per pattern unit, dpr, x0,y0,x1,y1: visible window in grid px}.
+   Line widths and number sizes are then fixed in screen pixels, so zooming in gives every number more room.
+   reuse: keep the last fill and outlines (pan/zoom only; painting has not changed). */
+function drawPattern(ctx,{allPainted=false,numbers=true,screen=null,reuse=false}={}){
+  const d=state.data,{W,H,S}=d,mode=allPainted?'all':'some';
+  if(!reuse||d.lastMode!==mode||!d.curPath){paintFill(mode);d.curPath=allPainted?d.path:outlinePath();}
+  ctx.imageSmoothingEnabled=false;ctx.drawImage(d.fill,0,0,W*S,H*S);
+  ctx.lineWidth=screen?Math.max(screen.dpr,Math.min(1.6*screen.dpr,S*.28*screen.scale))/screen.scale:Math.max(1,S*.28);
+  ctx.strokeStyle='rgba(70,80,100,.75)';ctx.lineJoin='round';ctx.stroke(d.curPath);
+  if(!numbers)return;
+  // tiny regions get a smaller number (down to minF) instead of a big one that spills over the outline
+  const minF=screen?8*screen.dpr/screen.scale:Math.max(6,W*S/260),maxF=screen?22*screen.dpr/screen.scale:W*S/42;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  for(let r=0;r<d.nReg;r++){
+    if(!allPainted&&state.painted.has(r))continue;
+    const p=d.anchor[r];if(p<0)continue;
+    const gx=p%W,gy=(p/W)|0;
+    if(screen&&(gx<screen.x0-2||gx>screen.x1+2||gy<screen.y0-2||gy>screen.y1+2))continue;   // off screen
+    const x=(gx+.5)*S,y=(gy+.5)*S;
+    const n=d.regColor[r]+1;
+    const room=(d.depth[r]+.6)*S*(n>9?1.05:1.5);
+    const f=Math.max(minF,Math.min(maxF,room));
+    ctx.font=`500 ${f.toFixed(1)}px "IBM Plex Mono",ui-monospace,monospace`;
+    // when the number is still wider than its region, a white halo keeps it readable across the line
+    if(f>room){ctx.lineWidth=Math.max(1,f*.22);ctx.strokeStyle='rgba(255,255,255,.9)';ctx.strokeText(String(n),x,y+f*.04);}
+    ctx.fillStyle='#3a4256';
+    ctx.fillText(String(n),x,y+f*.04);
+  }
+}
+/* the on-screen canvas matches its displayed size × devicePixelRatio and shows only the zoomed window */
+function render(reuse=false){
+  if(!state.data)return;
+  const d=state.data,{W,H,S}=d,dpr=window.devicePixelRatio||1;
+  const bw=Math.max(1,Math.round((out.clientWidth||W)*dpr)),bh=Math.max(1,Math.round(bw*H/W));
+  if(out.width!==bw||out.height!==bh){out.width=bw;out.height=bh;}
+  const k=bw/W*view.z,sc=k/S;          // device px per grid px, and per pattern unit
+  octx.setTransform(1,0,0,1,0,0);octx.fillStyle='#fff';octx.fillRect(0,0,bw,bh);
+  octx.setTransform(sc,0,0,sc,-view.vx*k,-view.vy*k);
+  if(state.view==='original'){octx.imageSmoothingEnabled=true;octx.imageSmoothingQuality='high';octx.drawImage(state.src,0,0,W*S,H*S);}
+  else if(state.view==='preview'){if(!reuse||d.lastMode!=='all')paintFill('all');octx.imageSmoothingEnabled=false;octx.drawImage(d.fill,0,0,W*S,H*S);}
+  else drawPattern(octx,{reuse,screen:{scale:sc,dpr,x0:view.vx,y0:view.vy,x1:view.vx+W/view.z,y1:view.vy+H/view.z}});
+  octx.setTransform(1,0,0,1,0,0);
+  $('auto').textContent=state.anim?'Stop':'Auto-paint';
+  $('clear').disabled=!state.painted.size;
+  $('zLabel').textContent=Math.round(view.z*100)+'%';
+  $('zOut').disabled=view.z<=1;$('zIn').disabled=view.z>=maxZoom();
+  // zoomed in, one finger pans the picture; at 100% it scrolls the page as usual
+  out.style.touchAction=view.z>1?'none':'pan-x pan-y';
+}
+
+/* ---------- zoom & pan ---------- */
+function maxZoom(){const d=state.data;return d?Math.max(4,Math.min(24,d.W/40)):1;}
+function clampView(){
+  const d=state.data;view.z=Math.min(maxZoom(),Math.max(1,view.z));
+  view.vx=Math.min(d.W-d.W/view.z,Math.max(0,view.vx));view.vy=Math.min(d.H-d.H/view.z,Math.max(0,view.vy));
+}
+// client point -> grid coordinates under the current zoom
+function toGrid(cx,cy){
+  const d=state.data,r=out.getBoundingClientRect(),fx=(cx-r.left)/r.width,fy=(cy-r.top)/r.height;
+  return {gx:view.vx+fx*d.W/view.z,gy:view.vy+fy*d.H/view.z};
+}
+// zoom to z, keeping grid point `a` (default: whatever is under the client point) at that client point
+function zoomTo(z,cx,cy,a){
+  const d=state.data;if(!d)return;a=a||toGrid(cx,cy);
+  const r=out.getBoundingClientRect();
+  view.z=Math.min(maxZoom(),Math.max(1,z));
+  view.vx=a.gx-(cx-r.left)/r.width*d.W/view.z;view.vy=a.gy-(cy-r.top)/r.height*d.H/view.z;
+  clampView();render(true);
+}
+function zoomCenter(f){const r=out.getBoundingClientRect();zoomTo(view.z*f,r.left+r.width/2,r.top+r.height/2);}
+function zoomFit(){view.z=1;view.vx=0;view.vy=0;render(true);}
+$('zIn').addEventListener('click',()=>zoomCenter(1.6));
+$('zOut').addEventListener('click',()=>zoomCenter(1/1.6));
+$('zFit').addEventListener('click',zoomFit);
+// Ctrl/⌘ + scroll, and trackpad pinch (which browsers report as ctrl+wheel); plain scroll still scrolls the page
+out.addEventListener('wheel',e=>{
+  if(!state.data||!(e.ctrlKey||e.metaKey))return;
+  e.preventDefault();zoomTo(view.z*Math.exp(-e.deltaY*.0025),e.clientX,e.clientY);
+},{passive:false});
+document.addEventListener('keydown',e=>{
+  if(!state.data||e.ctrlKey||e.metaKey||e.altKey||/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))return;
+  if(e.key==='+'||e.key==='=')zoomCenter(1.6);else if(e.key==='-')zoomCenter(1/1.6);else if(e.key==='0')zoomFit();
+});
+// drag to pan (when zoomed), two fingers to pinch; a drag never counts as a paint click
+const ptrs=new Map();let drag=null,pinch=null,suppressClick=false;
+out.addEventListener('pointerdown',e=>{
+  if(!state.data)return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});suppressClick=false;
+  try{out.setPointerCapture(e.pointerId);}catch(_){}
+  if(ptrs.size===1)drag={x:e.clientX,y:e.clientY,vx:view.vx,vy:view.vy,moved:false};
+  else if(ptrs.size===2){
+    drag=null;const [a,b]=[...ptrs.values()],mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+    pinch={d0:Math.hypot(a.x-b.x,a.y-b.y)||1,z0:view.z,anchor:toGrid(mx,my)};
+  }
+});
+out.addEventListener('pointermove',e=>{
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pinch&&ptrs.size>=2){
+    const [a,b]=[...ptrs.values()];
+    zoomTo(pinch.z0*Math.hypot(a.x-b.x,a.y-b.y)/pinch.d0,(a.x+b.x)/2,(a.y+b.y)/2,pinch.anchor);return;
+  }
+  if(!drag||view.z<=1)return;
+  const dx=e.clientX-drag.x,dy=e.clientY-drag.y;
+  if(!drag.moved&&Math.hypot(dx,dy)<5)return;
+  drag.moved=true;out.classList.add('panning');
+  const d=state.data,r=out.getBoundingClientRect();
+  view.vx=drag.vx-dx/r.width*d.W/view.z;view.vy=drag.vy-dy/r.height*d.H/view.z;
+  clampView();render(true);
+});
+const endPtr=e=>{
+  if(!ptrs.has(e.pointerId))return;
+  ptrs.delete(e.pointerId);
+  if((drag&&drag.moved)||pinch)suppressClick=true;
+  if(ptrs.size<2&&pinch){pinch=null;drag=null;}
+  if(!ptrs.size){drag=null;out.classList.remove('panning');}
+};
+out.addEventListener('pointerup',endPtr);out.addEventListener('pointercancel',endPtr);
+new ResizeObserver(()=>render(true)).observe(out);
+
+function textOn(rgb){return lum(rgb)>.32?'#17203a':'#ffffff';}
+function renderPots(){
+  const d=state.data,ul=$('pots');ul.textContent='';
+  $('strip').textContent='';
+  d.palette.forEach((p,i)=>{
+    const s=document.createElement('span');s.style.background=p.hex;$('strip').appendChild(s);
+    const li=document.createElement('li');
+    const b=document.createElement('button');b.className='pot';b.setAttribute('aria-pressed',String(state.selected===i));
+    const sw=document.createElement('span');sw.className='swatch';sw.style.background=p.hex;sw.style.color=textOn(p.rgb);sw.textContent=i+1;
+    const t=document.createElement('span');t.className='txt';
+    const nm=document.createElement('span');nm.className='name';nm.textContent=p.name;
+    const hx=document.createElement('span');hx.className='hex';hx.textContent=`${p.hex} · ${Math.max(1,Math.round(p.share*100))}%`;
+    t.append(nm,hx);b.append(sw,t);
+    b.dataset.i=i;
+    // picking up a different brush drops the old yellow highlight
+    b.addEventListener('click',()=>{state.selected=state.selected===i?-1:i;if(state.highlight!==state.selected)state.highlight=-1;markPots();if(state.view!=='pattern')setView('pattern');else render();});
+    b.addEventListener('dblclick',e=>{e.preventDefault();state.selected=i;markPots();openPicker(b,i);if(state.view!=='pattern')setView('pattern');else render();});
+    li.appendChild(b);
+    if(p.hex!==hex(p.orig)){
+      const rb=document.createElement('button');rb.className='reset';rb.title='Reset to photo color';rb.setAttribute('aria-label',`Reset pot ${i+1} to its photo color`);
+      rb.innerHTML='<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.6-3.7"/><path d="M3 2.5v2.5h2.5"/></svg>';
+      rb.addEventListener('click',()=>setPotColor(i,p.orig.slice()));li.appendChild(rb);
+    }
+    ul.appendChild(li);
+  });
+  $('potCount').textContent=`${d.palette.length} pots`;
+}
+
+function markPots(){$('pots').querySelectorAll('.pot').forEach(b=>b.setAttribute('aria-pressed',String(+b.dataset.i===state.selected)));}
+/* recolor a pot: the native picker opens from a hidden input placed over the clicked swatch */
+function openPicker(btn,i){
+  const inp=$('potColor'),card=inp.parentElement.closest('.card');
+  const sw=btn.querySelector('.swatch').getBoundingClientRect(),cr=card.getBoundingClientRect();
+  inp.style.left=(sw.left-cr.left)+'px';inp.style.top=(sw.top-cr.top)+'px';
+  inp.value=state.data.palette[i].hex;
+  try{inp.showPicker();}catch(e){try{inp.click();}catch(_){}}
+}
+function setPotColor(i,rgb){
+  const d=state.data;if(!d||!d.palette[i])return;const p=d.palette[i];
+  p.rgb=rgb;p.hex=hex(rgb);
+  p.name=uniqueName(rgb,i,new Set(d.palette.filter((_,j)=>j!==i).map(q=>q.name)));
+  renderPots();render();
+}
+$('potColor').addEventListener('input',e=>{if(state.selected<0)return;const v=e.target.value;setPotColor(state.selected,[1,3,5].map(k=>parseInt(v.slice(k,k+2),16)));});
+
+/* playful paint names */
+function localName(rgb,i,salt=0){
+  const [r,g,b]=rgb.map(v=>v/255),mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,dl=mx-mn;
+  const sat=dl?dl/(1-Math.abs(2*l-1)):0;let h=0;
+  if(dl){if(mx===r)h=((g-b)/dl)%6;else if(mx===g)h=(b-r)/dl+2;else h=(r-g)/dl+4;h=(h*60+360)%360;}
+  const nouns=sat<.12?['Pebble','Pigeon','Concrete','Dust Bunny','Ashtray','Fog']:
+    h<15||h>=345?['Tomato','Lobster','Brick','Fire Truck']:h<45?['Pumpkin','Rust','Apricot','Clay Pot']:h<70?['Mustard','Banana','Honey','Corn']:
+    h<160?['Moss','Pickle','Fern','Lime Pie']:h<200?['Lagoon','Mint Tin','Teal Duck']:h<255?['Denim','Lake','Blueberry','Twilight']:
+    h<300?['Plum','Grape Soda','Violet','Eggplant']:['Flamingo','Bubblegum','Raspberry','Peony'];
+  const adj=l<.25?['Midnight','Deep','Haunted','Basement']:l>.78?['Whispered','Pale','Cloud','Faded']:['Sunday','Lucky','Grandma’s','Pocket','Thrift Store'];
+  const hsh=Math.round(r*97+g*57+b*31)+i*7;
+  // salt walks through adjective/noun combinations so a clash can pick the next one
+  return `${adj[(hsh+salt)%adj.length]} ${nouns[((hsh>>2)+Math.floor(salt/adj.length))%nouns.length]}`;
+}
+// a name not already in `taken`; after every combination is used, fall back to a number
+function uniqueName(rgb,i,taken){
+  for(let salt=0;salt<30;salt++){const n=localName(rgb,i,salt);if(!taken.has(n))return n;}
+  const base=localName(rgb,i);let k=2;while(taken.has(`${base} ${k}`))k++;return `${base} ${k}`;
+}
+function nameAll(palette){const taken=new Set();palette.forEach((p,i)=>{p.name=uniqueName(p.rgb,i,taken);taken.add(p.name);});}
+
+/* ---------- interactions ---------- */
+function setView(v){state.view=v;['pattern','preview','original'].forEach(x=>$('v-'+x).setAttribute('aria-pressed',String(x===v)));render();}
+['pattern','preview','original'].forEach(v=>$('v-'+v).addEventListener('click',()=>setView(v)));
+
+function regionAt(e){
+  const d=state.data,g=toGrid(e.clientX,e.clientY),x=Math.floor(g.gx),y=Math.floor(g.gy);
+  return x<0||y<0||x>=d.W||y>=d.H?-1:d.reg[y*d.W+x];
+}
+// the first click of a double-click paints; remember what it changed so the double-click can undo it
+let lastClick=null;
+out.addEventListener('click',e=>{
+  const d=state.data;if(!d)return;
+  if(suppressClick){suppressClick=false;return;}   // end of a pan or pinch, not a paint
+  if(e.detail>1)return;            // second click of a double-click: handled by dblclick
+  lastClick=null;
+  if(state.view!=='pattern'){setView('pattern');return;}
+  const r=regionAt(e);if(r<0)return;
+  const prev=state.painted.get(r);
+  if(state.selected<0){
+    // no brush: clicking a painted region wipes it
+    if(prev===undefined){toast('Pick a paint pot first, then click a region to paint it.');return;}
+    state.painted.delete(r);
+  }
+  else if(prev===state.selected)state.painted.delete(r);   // same brush again: wipe it
+  else state.painted.set(r,state.selected);                 // paint with the brush, right number or not
+  lastClick={r,prev};
+  render();
+});
+out.addEventListener('dblclick',e=>{
+  const d=state.data;if(!d||state.view!=='pattern')return;
+  e.preventDefault();
+  if(lastClick){const {r,prev}=lastClick;prev===undefined?state.painted.delete(r):state.painted.set(r,prev);lastClick=null;}
+  if(state.selected<0){toast('Pick a paint pot first, then double-click to find its regions.');render();return;}
+  state.highlight=state.highlight===state.selected?-1:state.selected;
+  render();
+});
+
+function cancelAnim(){if(state.anim){cancelAnimationFrame(state.anim);state.anim=0;}}
+$('auto').addEventListener('click',()=>{
+  const d=state.data;if(!d)return;
+  if(state.anim){cancelAnim();render();return;}
+  if(state.view!=='pattern')setView('pattern');
+  // auto-paint fills empty regions and fixes ones painted with the wrong pot
+  const order=[];for(let r=0;r<d.nReg;r++)if(state.painted.get(r)!==d.regColor[r])order.push(r);
+  if(!order.length){state.painted.clear();render();return;}
+  order.sort((a,b)=>d.regColor[a]-d.regColor[b]||d.anchor[a]-d.anchor[b]);
+  const fix=r=>state.painted.set(r,d.regColor[r]);
+  if(reduceMotion){order.forEach(fix);render();return;}
+  const per=Math.max(1,Math.ceil(order.length/240));let i=0;
+  const step=()=>{for(let n=0;n<per&&i<order.length;n++)fix(order[i++]);
+    if(i<order.length){state.anim=requestAnimationFrame(step);}else state.anim=0;render();};
+  state.anim=requestAnimationFrame(step);render();
+});
+$('clear').addEventListener('click',()=>{cancelAnim();state.painted.clear();render();});
+
+let deb=0;
+$('k').addEventListener('input',e=>{$('kOut').textContent=e.target.value;});
+$('detail').addEventListener('input',e=>{$('dOut').textContent=DETAIL[e.target.value].label;});
+$('k').addEventListener('change',e=>{state.k=+e.target.value;clearTimeout(deb);deb=setTimeout(process,120);});
+$('detail').addEventListener('change',e=>{state.detail=+e.target.value;clearTimeout(deb);deb=setTimeout(process,120);});
+
+function loadFile(f){
+  if(!f||!f.type.startsWith('image/')){toast('That file isn’t an image. Try a JPG, PNG or WebP.');return;}
+  const url=URL.createObjectURL(f),img=new Image();
+  img.onload=()=>{const c=document.createElement('canvas');const sc=Math.min(1,1600/Math.max(img.naturalWidth,img.naturalHeight));
+    c.width=Math.round(img.naturalWidth*sc);c.height=Math.round(img.naturalHeight*sc);c.getContext('2d').drawImage(img,0,0,c.width,c.height);
+    URL.revokeObjectURL(url);state.src=c;state.srcName=(f.name||'photo').replace(/\.[^.]+$/,'');setView('pattern');process();};
+  img.onerror=()=>{URL.revokeObjectURL(url);toast('This browser can’t read that image. Try a JPG or PNG.');};
+  img.src=url;
+}
+$('file').addEventListener('change',e=>{loadFile(e.target.files[0]);e.target.value='';});
+$('useSample').addEventListener('click',()=>{state.src=makeSample();state.srcName='sample';process();});
+const board=$('board');
+// count enter/leave pairs: moving over the canvas or spinner inside the board fires dragleave on the board too
+let dragDepth=0;
+board.addEventListener('dragenter',e=>{e.preventDefault();dragDepth++;board.classList.add('drag');});
+board.addEventListener('dragover',e=>{e.preventDefault();});
+board.addEventListener('dragleave',e=>{e.preventDefault();dragDepth=Math.max(0,dragDepth-1);if(!dragDepth)board.classList.remove('drag');});
+board.addEventListener('drop',e=>{e.preventDefault();dragDepth=0;board.classList.remove('drag');const f=e.dataTransfer.files[0];if(f)loadFile(f);});
+window.addEventListener('paste',e=>{const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));if(it)loadFile(it.getAsFile());});
+
+/* ---------- export ---------- */
+function buildSheet(){
+  const d=state.data,{W,H,S}=d;
+  // draw the pattern scaled up so the long side is PRINT_PX (16 in at 200 DPI)
+  const k=PRINT_PX/Math.max(W*S,H*S);
+  const pw=Math.round(W*S*k),ph=Math.round(H*S*k),m=Math.round(pw*.04);
+  const cols=Math.max(2,Math.min(5,Math.floor(pw/600))),cw=(pw)/cols,rh=Math.round(pw/26);
+  const rows=Math.ceil(d.palette.length/cols),keyH=rows*rh+m*1.4;
+  const c=document.createElement('canvas');c.width=pw+m*2;c.height=ph+m*2+keyH;const x=c.getContext('2d');
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);
+  x.save();x.translate(m,m);x.scale(k,k);
+  const keep=state.painted;state.painted=new Map();const hl=state.highlight;state.highlight=-1;
+  drawPattern(x);state.painted=keep;state.highlight=hl;
+  x.restore();
+  render();   // the sheet reused the shared fill canvas; redraw the screen from the real painting
+  const top=ph+m*1.6,f=rh*.36;
+  x.textBaseline='middle';
+  d.palette.forEach((p,i)=>{const cx=m+(i%cols)*cw,cy=top+Math.floor(i/cols)*rh+rh/2,rad=rh*.34;
+    x.fillStyle=p.hex;x.beginPath();x.arc(cx+rad,cy,rad,0,Math.PI*2);x.fill();x.strokeStyle='#c9cfdb';x.lineWidth=Math.max(2,pw/1500);x.stroke();
+    x.fillStyle=textOn(p.rgb);x.textAlign='center';x.font=`600 ${f}px "IBM Plex Mono",monospace`;x.fillText(i+1,cx+rad,cy+1);
+    x.fillStyle='#17203a';x.textAlign='left';x.font=`600 ${f}px "Instrument Sans",sans-serif`;
+    let name=p.name;while(x.measureText(name).width>cw-rad*2-rh*.5&&name.length>4)name=name.slice(0,-2)+'…';
+    x.fillText(name,cx+rad*2+rh*.25,cy-f*.35);
+    x.fillStyle='#6a7388';x.font=`500 ${f*.8}px "IBM Plex Mono",monospace`;x.fillText(p.hex.toUpperCase(),cx+rad*2+rh*.25,cy+f*.65);
+  });
+  return c;
+}
+function buildPreview(){const d=state.data,c=document.createElement('canvas');c.width=d.W*d.S;c.height=d.H*d.S;const x=c.getContext('2d');
+  paintFill('all');x.imageSmoothingEnabled=false;x.drawImage(d.fill,0,0,c.width,c.height);render();return c;}
+async function save(canvas,suffix,title){
+  const name=`${state.srcName.replace(/[^\w\- ]+/g,'').trim()||'photo'} ${suffix}.png`;
+  const blob=await new Promise(r=>canvas.toBlob(r,'image/png'));
+  if(blob){
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),4000);toast('Saved '+name);return;
+  }
+  $('ovTitle').textContent=title;$('ovImg').src=canvas.toDataURL('image/png');$('overlay').hidden=false;$('ovClose').focus();
+}
+$('saveSheet').addEventListener('click',()=>{if(state.data)save(buildSheet(),'paint by number','Printable sheet');});
+$('savePreview').addEventListener('click',()=>{if(state.data)save(buildPreview(),'painted','Painted image');});
+$('ovClose').addEventListener('click',()=>{$('overlay').hidden=true;});
+$('overlay').addEventListener('click',e=>{if(e.target===$('overlay'))$('overlay').hidden=true;});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')$('overlay').hidden=true;});
+
+/* ---------- misc ---------- */
+function setBusy(t){const b=$('busy');if(t){$('busyText').textContent=t;b.hidden=false;}else b.hidden=true;}
+let tt=0;function toast(t){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(tt);tt=setTimeout(()=>el.hidden=true,3200);}
+
+(async()=>{
+  try{await Promise.race([document.fonts.ready,new Promise(r=>setTimeout(r,1500))]);}catch(e){}
+  state.src=makeSample();process();
+})();
+})();
+</script>
+</body>
+</html>
